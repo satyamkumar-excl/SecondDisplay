@@ -1,0 +1,45 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: linux-host
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libglib2.0-dev libgstreamer1.0-dev dpkg-dev
+      - run: python3 test-launcher.py
+      - run: bash build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb-ubuntu24.04
+          path: linux-host/*.deb
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: android-client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg zip
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: bash gradlew --no-daemon assembleDebug
+      - run: |
+          export GRADLE_HOME="$(find "$HOME/.gradle/wrapper/dists/gradle-8.13-bin" -type d -name gradle-8.13 -print -quit)"
+          bash tests/check-video.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: android-client/build/probe/tablet-probe.apk
+          if-no-files-found: error
