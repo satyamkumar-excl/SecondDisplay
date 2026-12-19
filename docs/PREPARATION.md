@@ -1,0 +1,5 @@
+# Repository preparation
+
+Based on the integrated host 0.2.0 RC1 and Android 0.6 source archives. User reported working integration before repository preparation. Android display version aligned to 0.2.0-rc1; existing versionCode 7 and package identity preserved. Streaming implementation unchanged. Removed historical test result text and generated video binary; retained diagnostics and protocol documentation. Added fixture generation on demand, which requires FFmpeg. Added GPLv3 text, attribution placeholders, Apache license text and third-party inventory, community documentation, CI workflow and ignore rules.
+
+Validation here: Python discovery tests 4/4; standalone C++ options and portal-response checks passed; shell syntax checks and manifest/workflow parsing passed. Full host/Android builds and GitHub Actions have not been run here. Text inspection found no obvious embedded private credentials; this is not a comprehensive legal or security audit. Debug APK signing defaults are intentional and not production secrets. The founder must confirm attribution and rights before publishing.

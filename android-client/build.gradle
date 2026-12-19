@@ -1,0 +1,5 @@
+// Use Gradle's pinned Kotlin compiler and the Android SDK CLI. No Maven dependencies.
+tasks.register('assembleDebug', Exec) {
+    environment 'PROBE_KOTLIN_LIB', new File(gradle.gradleHomeDir, 'lib')
+    commandLine 'bash', 'build-debug.sh'
+}

@@ -1,0 +1,17 @@
+<manifest package="dev.display.probe" android:versionCode="7" android:versionName="0.2.0-rc1" xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <application android:debuggable="true" android:label="Second Display" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".HandshakeScreen" android:exported="false"/>
+        <activity android:name=".UsbTest" android:exported="false"/>
+        <activity android:name=".Playback" android:screenOrientation="sensorLandscape" android:exported="false"/>
+        <activity android:name=".Probe" android:exported="false"/>
+        <activity android:name=".Launcher" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
