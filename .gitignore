@@ -1,0 +1,12 @@
+**/build/
+**/.gradle/
+**/__pycache__/
+*.pyc
+*.apk
+*.deb
+*.keystore
+*.jks
+*.log
+local.properties
+.env
+android-client/src/main/assets/target.mp4
