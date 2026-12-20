@@ -2,7 +2,7 @@
 
 Free and open-source software that turns an Android tablet into an extended Linux desktop over USB tethering — no Wi-Fi, subscription, or manual IP configuration.
 
-**Status:** early release candidate `v0.2.0-rc1`. The founder reports the integrated applications work on Ubuntu 26.04 GNOME Wayland with a Samsung Galaxy Tab S6 Lite (SM-P615). Other configurations are not yet validated.
+**Status:** Linux host `v0.2.1` (cursor compatibility update); Android client `v0.2.0-rc1`. The founder reports the integrated applications work on Ubuntu 26.04 GNOME Wayland with a Samsung Galaxy Tab S6 Lite (SM-P615). Other configurations are not yet validated.
 
 ## Features
 
@@ -15,7 +15,11 @@ Free and open-source software that turns an Android tablet into an extended Linu
 
 Linux: GNOME Wayland, NetworkManager, PipeWire, compatible VA-API H.264 encoder (AMD Radeon 780M tested). Android: API 26+ build minimum; Android 13 on the Tab S6 Lite tested. The receiver currently expects `rndis0`, so other tether interface names may not work.
 
-## Build and install
+## Install
+
+Download the Linux DEB and Android APK from [GitHub Releases](https://github.com/satyamkumar-excl/SecondDisplay/releases). Use your desktop package installer to open the DEB and Android's file manager to install the APK. The v0.2.1 host remains compatible with the existing v0.2.0-rc1 Android APK; no Android update is required.
+
+## Build from source (developers)
 
 ### Linux (Ubuntu 26.04)
 
@@ -23,7 +27,7 @@ Linux: GNOME Wayland, NetworkManager, PipeWire, compatible VA-API H.264 encoder 
 sudo apt install build-essential cmake pkg-config libglib2.0-dev libgstreamer1.0-dev python3-gi gir1.2-gtk-4.0 dpkg-dev
 cd linux-host
 ./build-deb.sh
-sudo apt install ./second-display_0.2.0~rc1_$(dpkg --print-architecture).deb
+sudo apt install ./second-display_0.2.1_$(dpkg --print-architecture).deb
 ```
 
 ### Android
@@ -40,6 +44,12 @@ Copy `build/probe/tablet-probe.apk` to the tablet and install. Debug APKs use a 
 ## Usage
 
 Connect a USB data cable, enable USB tethering on Android, open Second Display on the tablet, then open Second Display on Linux and click Connect. Approve the portal prompt if shown. Move a window to the extended monitor. Disconnect from the Linux launcher when finished.
+
+### Cursor compatibility (GNOME Wayland)
+
+If the tablet cursor freezes unless you click, drag, or play a video, disconnect and select **Enable cursor compatibility fix** in the Linux application. Confirm, save your work, then sign out and back in to Ubuntu. No terminal command or administrator access is needed.
+
+The optional setting uses software cursors for the entire GNOME session and may increase compositor workload. Select **Undo cursor compatibility fix** to remove the application's own setting; sign out and back in again. An existing manually configured setting is left intact. This is a workaround for reported GNOME 50 cursor behavior, not a change to the video protocol. See the [upstream discussion](https://discourse.gnome.org/t/ubuntu-26-04-virtual-desktops-no-longer-update-wthout-damage/34987).
 
 ## Architecture
 

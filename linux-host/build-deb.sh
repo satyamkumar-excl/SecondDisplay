@@ -12,7 +12,7 @@ install -m755 second-display.py "$stage/usr/lib/second-display/second-display.py
 ln -s /usr/lib/second-display/second-display.py "$stage/usr/bin/second-display"
 cat > "$stage/DEBIAN/control" <<EOF
 Package: second-display
-Version: 0.2.0~rc1
+Version: 0.2.1
 Architecture: $(dpkg --print-architecture)
 Maintainer: Second Display local build <local@localhost>
 Depends: python3, python3-gi, gir1.2-gtk-4.0, libglib2.0-0t64, libgstreamer1.0-0, libstdc++6, network-manager, avahi-daemon, pipewire, wireplumber, xdg-desktop-portal-gnome, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gstreamer1.0-plugins-bad, mesa-va-drivers
@@ -30,4 +30,4 @@ Categories=Utility;
 EOF
 install -d "$stage/usr/share/doc/second-display"
 if [[ -f ../LICENSE ]]; then install -m644 ../LICENSE "$stage/usr/share/doc/second-display/LICENSE"; install -m644 ../COPYRIGHT "$stage/usr/share/doc/second-display/copyright"; fi
-dpkg-deb --root-owner-group --build "$stage" "second-display_0.2.0~rc1_$(dpkg --print-architecture).deb"
+dpkg-deb --root-owner-group --build "$stage" "second-display_0.2.1_$(dpkg --print-architecture).deb"

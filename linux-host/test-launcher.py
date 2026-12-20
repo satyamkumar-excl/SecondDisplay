@@ -1,4 +1,9 @@
 import runpy
+import os
+from pathlib import Path
+import stat
+import tempfile
+from unittest.mock import patch
 import subprocess
 import unittest
 m = runpy.run_path('second-display.py')
@@ -19,4 +24,83 @@ class Discovery(unittest.TestCase):
         with self.assertRaises(RuntimeError): m['discover'](lambda _: 'No USB-backed NetworkManager interfaces')
     def test_multiple_usb(self):
         with self.assertRaises(RuntimeError): m['discover'](lambda _: 'present ip-interface=usb0 nm-state=100 address=192.168.42.2\npresent ip-interface=usb1 nm-state=100 address=192.168.43.2')
+class CursorCompatibility(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.profile = Path(self.directory.name) / '.profile'
+        self.environment = patch.dict(os.environ, {}, clear=True)
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    def test_enable_undo_preserves_bytes_and_mode(self):
+        original = b'# existing config\nexport EXAMPLE=1'
+        self.profile.write_bytes(original)
+        self.profile.chmod(0o640)
+        self.assertEqual(m['cursor_state'](self.profile), 'available')
+        self.assertEqual(self.profile.read_bytes(), original)
+        self.assertTrue(m['set_cursor_fix'](self.profile, True))
+        self.assertEqual(m['cursor_state'](self.profile), 'managed')
+        self.assertEqual(self.profile.read_bytes(), original + m['CURSOR_BLOCK'])
+        self.assertFalse(m['set_cursor_fix'](self.profile, True))
+        self.assertEqual(stat.S_IMODE(self.profile.stat().st_mode), 0o640)
+        self.assertTrue(m['set_cursor_fix'](self.profile, False))
+        self.assertEqual(self.profile.read_bytes(), original)
+        self.assertFalse(m['set_cursor_fix'](self.profile, False))
+
+    def test_missing_profile_created_only_on_enable(self):
+        self.assertEqual(m['cursor_state'](self.profile), 'available')
+        self.assertFalse(self.profile.exists())
+        self.assertFalse(m['set_cursor_fix'](self.profile, False))
+        self.assertFalse(self.profile.exists())
+        self.assertTrue(m['set_cursor_fix'](self.profile, True))
+        self.assertEqual(stat.S_IMODE(self.profile.stat().st_mode), 0o600)
+        self.assertTrue(m['set_cursor_fix'](self.profile, False))
+        self.assertEqual(self.profile.read_bytes(), b'')
+
+    def test_manual_setting_not_changed(self):
+        for data in (b'export MUTTER_DEBUG_DISABLE_HW_CURSORS=1\n',
+                     b'export MUTTER_DEBUG_DISABLE_HW_CURSORS=0\n',
+                     m['CURSOR_BEGIN'] + b'\n',
+                     m['CURSOR_BLOCK'] * 2):
+            with self.subTest(data=data):
+                self.profile.write_bytes(data)
+                self.assertEqual(m['cursor_state'](self.profile), 'external')
+                for enable in (True, False):
+                    with self.assertRaises(ValueError):
+                        m['set_cursor_fix'](self.profile, enable)
+                self.assertEqual(self.profile.read_bytes(), data)
+
+    def test_environment_setting_not_overridden(self):
+        os.environ['MUTTER_DEBUG_DISABLE_HW_CURSORS'] = '1'
+        self.assertEqual(m['cursor_state'](self.profile), 'external')
+        with self.assertRaises(ValueError):
+            m['set_cursor_fix'](self.profile, True)
+        self.assertFalse(self.profile.exists())
+
+    def test_undo_preserves_later_user_changes(self):
+        self.profile.write_bytes(b'# initial\n')
+        m['set_cursor_fix'](self.profile, True)
+        with self.profile.open('ab') as f:
+            f.write(b'export OTHER=2\n')
+        m['set_cursor_fix'](self.profile, False)
+        self.assertEqual(self.profile.read_bytes(), b'# initial\nexport OTHER=2\n')
+
+    def test_symlink_not_modified(self):
+        target = self.profile.parent / 'dotfiles'
+        target.write_bytes(b'untouched')
+        self.profile.symlink_to(target)
+        with self.assertRaises(ValueError):
+            m['set_cursor_fix'](self.profile, True)
+        self.assertEqual(target.read_bytes(), b'untouched')
+        self.assertTrue(self.profile.is_symlink())
+
+    def test_gnome_wayland_detection(self):
+        os.environ.update(XDG_CURRENT_DESKTOP='ubuntu:GNOME', XDG_SESSION_TYPE='wayland')
+        self.assertTrue(m['gnome_wayland']())
+        os.environ['XDG_SESSION_TYPE'] = 'x11'
+        self.assertFalse(m['gnome_wayland']())
+        os.environ.update(XDG_CURRENT_DESKTOP='KDE', XDG_SESSION_TYPE='wayland')
+        self.assertFalse(m['gnome_wayland']())
+
 if __name__ == '__main__': unittest.main()

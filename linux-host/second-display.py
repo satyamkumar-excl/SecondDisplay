@@ -4,6 +4,8 @@ import ipaddress
 import os
 from pathlib import Path
 import shlex
+import stat
+import tempfile
 import subprocess
 import threading
 
@@ -46,6 +48,84 @@ def discover(run=command):
         raise RuntimeError('USB tethering has no usable IPv4 gateway; check tethering and retry.') from None
     return iface, str(addr), PORT
 
+
+# Use the same per-user login file as the verified Ubuntu workaround. Only
+# remove the exact block we own, never a setting added by the user.
+CURSOR_VAR = b'MUTTER_DEBUG_DISABLE_HW_CURSORS'
+CURSOR_BEGIN = b'# >>> SecondDisplay cursor compatibility >>>'
+CURSOR_END = b'# <<< SecondDisplay cursor compatibility <<<'
+CURSOR_BLOCK = (b'\n' + CURSOR_BEGIN + b'\nexport ' + CURSOR_VAR +
+                b'=1\n' + CURSOR_END + b'\n')
+
+
+def read_profile(path):
+    if path.is_symlink():
+        raise ValueError('Your login profile is a symbolic link; SecondDisplay will not modify it.')
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return b'', None
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_nlink != 1):
+        raise ValueError('Your login profile is not a regular, privately owned file.')
+    return path.read_bytes(), info
+
+
+def profile_cursor_state(data):
+    if data.count(CURSOR_BLOCK) == 1:
+        other = data.replace(CURSOR_BLOCK, b'', 1)
+        if CURSOR_VAR not in other and CURSOR_BEGIN not in other and CURSOR_END not in other:
+            return 'managed'
+    if any(marker in data for marker in (CURSOR_VAR, CURSOR_BEGIN, CURSOR_END)):
+        return 'external'
+    return 'available'
+
+
+def cursor_state(path):
+    data, _ = read_profile(path)
+    state = profile_cursor_state(data)
+    if state == 'available' and CURSOR_VAR.decode() in os.environ:
+        return 'external'
+    return state
+
+
+def set_cursor_fix(path, enable):
+    original, info = read_profile(path)
+    state = profile_cursor_state(original)
+    if enable and state == 'managed':
+        return False
+    if not enable and state == 'available':
+        return False
+    if state == 'external':
+        raise ValueError('A cursor setting already exists outside SecondDisplay. It will not be changed.')
+    if enable and CURSOR_VAR.decode() in os.environ:
+        raise ValueError('A cursor setting already exists outside SecondDisplay.')
+    updated = original + CURSOR_BLOCK if enable else original.replace(CURSOR_BLOCK, b'', 1)
+    # Atomic replacement preserves other text and existing file permissions.
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.second-display-profile-', delete=False) as f:
+        temp = Path(f.name)
+        try:
+            f.write(updated)
+            f.flush()
+            os.fchmod(f.fileno(), stat.S_IMODE(info.st_mode) if info else 0o600)
+            os.fsync(f.fileno())
+            current, current_info = read_profile(path)
+            if current != original or (current_info is None) != (info is None) or (
+                    info and current_info and
+                    (info.st_ino, info.st_dev, info.st_mtime_ns, info.st_mode) !=
+                    (current_info.st_ino, current_info.st_dev, current_info.st_mtime_ns, current_info.st_mode)):
+                raise ValueError('Your login profile changed. Please try again.')
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+    return True
+
+
+def gnome_wayland():
+    desktops = os.environ.get('XDG_CURRENT_DESKTOP', '').lower().split(':')
+    return 'gnome' in desktops and os.environ.get('XDG_SESSION_TYPE') == 'wayland'
+
+
 def main():
     import gi
     gi.require_version('Gtk', '4.0')
@@ -73,8 +153,74 @@ def main():
             self.disconnect.connect('clicked', lambda *_: self.stop_session())
             self.reconnect = Gtk.CheckButton(label='Retry after an unexpected disconnect', active=True)
             box.append(self.reconnect)
+            if gnome_wayland():
+                box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+                self.cursor_profile = Path.home() / '.profile'
+                self.cursor_note = Gtk.Label(wrap=True, xalign=0)
+                self.cursor_note.add_css_class('dim-label')
+                box.append(self.cursor_note)
+                self.cursor_button = Gtk.Button(label='Enable cursor compatibility fix')
+                self.cursor_button.connect('clicked', self.confirm_cursor_fix)
+                box.append(self.cursor_button)
+                self.refresh_cursor_fix()
             self.window.connect('close-request', self.close_window)
             self.window.set_child(box); self.window.present()
+        def refresh_cursor_fix(self, message=None):
+            if not hasattr(self, 'cursor_button'):
+                return
+            try:
+                state = cursor_state(self.cursor_profile)
+                self.cursor_button.set_label('Undo cursor compatibility fix' if state == 'managed'
+                                             else 'Enable cursor compatibility fix')
+                self.cursor_button.set_sensitive(not self.busy and state != 'external')
+                explanations = {
+                    'available': 'Cursor freezing on GNOME 50? Try software cursor compatibility.',
+                    'managed': 'Cursor compatibility configured. Sign out and back in after changes.',
+                    'external': 'Cursor setting configured outside SecondDisplay; left unchanged.',
+                }
+                self.cursor_note.set_text(message or explanations[state])
+            except (OSError, ValueError) as e:
+                self.cursor_button.set_sensitive(False)
+                self.cursor_note.set_text(f'Cursor setting unavailable: {e}')
+
+        def confirm_cursor_fix(self, *_):
+            if self.busy:
+                return
+            try:
+                state = cursor_state(self.cursor_profile)
+            except (OSError, ValueError):
+                self.refresh_cursor_fix()
+                return
+            if state == 'external':
+                self.refresh_cursor_fix()
+                return
+            enable = state == 'available'
+            dialog = Gtk.MessageDialog(
+                transient_for=self.window, modal=True,
+                buttons=Gtk.ButtonsType.OK_CANCEL,
+                text='Enable cursor compatibility?' if enable else 'Undo cursor compatibility?',
+                secondary_text=(
+                    'This changes your GNOME login configuration for all displays, not just the tablet. '
+                    'Software cursors may increase compositor workload. Save your work and sign out and back in '
+                    'after applying. SecondDisplay will not restart your session automatically.'
+                    if enable else
+                    'This removes only the setting added by SecondDisplay. Save your work and sign out and back in '
+                    'for the change to take effect.'))
+            dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+            def response(d, result):
+                d.destroy()
+                if result != Gtk.ResponseType.OK or self.busy:
+                    return
+                try:
+                    set_cursor_fix(self.cursor_profile, enable)
+                    self.refresh_cursor_fix('Saved. Sign out and back in to apply the change.')
+                except (OSError, ValueError) as e:
+                    self.refresh_cursor_fix(f'Could not change cursor compatibility: {e}')
+
+            dialog.connect('response', response)
+            dialog.present()
+
         def update(self, message):
             self.status.set_text(message); return False
         def start_session(self, *_):
@@ -82,6 +228,7 @@ def main():
             self.busy = True; self.cancel.clear(); self.connect_button.set_sensitive(False); self.disconnect.set_sensitive(True)
             self.retry_enabled = self.reconnect.get_active()
             self.reconnect.set_sensitive(False)
+            if hasattr(self, 'cursor_button'): self.cursor_button.set_sensitive(False)
             self.update('Finding tablet over USB…')
             threading.Thread(target=self.session, daemon=True).start()
         def session(self):
@@ -120,6 +267,7 @@ def main():
                 GLib.idle_add(self.finished, 'Disconnected.' if self.cancel.is_set() else message)
         def finished(self, message):
             self.busy = False; self.update(message); self.connect_button.set_sensitive(True); self.disconnect.set_sensitive(False); self.reconnect.set_sensitive(True)
+            self.refresh_cursor_fix()
             if getattr(self, 'closing', False): self.window.destroy()
             return False
         def stop_session(self):
