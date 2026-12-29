@@ -1,4 +1,4 @@
-# Second Display 0.2.0-rc1 — Android receiver
+# Second Display 0.4.0 — Android receiver
 
 ## Build and install once
 
@@ -13,12 +13,14 @@ Alternatively copy `build/probe/tablet-probe.apk` to the tablet and install it t
 
 ## Everyday use
 
-Enable USB tethering, then launch **Second Display**. The launcher opens the streaming receiver directly. It automatically listens on the verified `rndis0` IPv4 address at TCP port 47990 and retries every 1.5 seconds while foregrounded, including after a disconnection or while waiting for tethering. No IP or port input is required. The video uses the existing hardware decoder and fullscreen surface. Tap the video to reveal the controls, then Stop to pause automatic listening; tap Listen to resume. Leaving the app stops the listener. USB tethering must still be enabled manually.
+Open the app to accept a cable connection and, after pairing, a wireless connection. **Pause** stops both listeners and discovery. **Resume** starts them again. Tap the extended desktop to show **Stop**, which pauses the receiver. Leaving the foreground closes connections.
 
-The host finds the tablet via its USB tether gateway. No mDNS advertiser was added. The old receiver protocol v2, decoder settings, 8-picture limit and partial-record receive timeout are preserved; the fixed 640-second session window has been removed. Waiting between records continues to check the USB path and decoder. The original diagnostics remain in source but are no longer the main launcher.
+For cable video enable USB tethering. The app uses the existing rndis0 address on TCP 47990. This connection is plaintext.
 
-## Validation
+## Pair a computer
 
-All 12 JVM handshake cases and 13 video cases passed, including the bundled 600-access-unit AVC stream with byte-for-byte comparison. Android manifest parsed successfully. Full Android build and signing were blocked by the missing SDK in the integration environment; the UI and lifecycle changes require device testing. On your tablet verify auto-listening after launch, streaming longer than 11 minutes, Stop/Listen, background/resume and cable removal/reconnection.
+Open **Pair new device** on Linux and tap **Pair new device** on the unpaired tablet. On the same Wi-Fi, Ethernet LAN or hotspot, select the advertised tablet or enter the address shown on its screen. For USB, turn on tethering and choose **Pair by USB** instead. Compare both full SHA-256 fingerprints, computer first and tablet second. Choose **Both match** on both devices only if every group agrees. Otherwise choose **They don't match**. A tablet with a saved computer needs to forget it before accepting a new one.
 
-The original README retains historical diagnostic instructions.
+For 45 seconds after the tablet tap, the app advertises its name on eligible local networks using UDP 47995 and accepts one connection on TCP 47993. A nearby device can imitate the name or occupy an attempt. Always compare both codes. Pending approvals expire on timeout or disconnect. Video over the network still requires a saved identity and mutual TLS 1.3 on TCP 47994.
+
+Once paired, the foreground receiver listens only on eligible local addresses for wireless sessions on TCP 47994. It sends the device name and public certificate fingerprint to the local broadcast address on UDP 47995. Use **Connection help** to see or copy local addresses when discovery is blocked. Wireless sessions require the saved computer certificate over mutual TLS 1.3. A single active session owns the decoder. Use the menu to forget the computer, then forget the tablet on Linux before pairing again.
