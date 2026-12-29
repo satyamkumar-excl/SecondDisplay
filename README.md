@@ -8,6 +8,13 @@ SecondDisplay turns an Android tablet into an extended GNOME Wayland desktop ove
 - **Android tablet:** Android 10 or later with a compatible hardware H.264 decoder. The APK can install on Android 8 or later. The streaming setup requires Android 10 APIs.
 - **Tested hardware:** Samsung Galaxy Tab S6 Lite (SM-P615) on Android 13 and a GNOME Wayland host with AMD Radeon 780M. USB tethering support currently expects the tablet's `rndis0` interface.
 
+## Download
+
+| Platform | Installer |
+|---|---|
+| Linux (amd64) | [Download DEB](https://github.com/satyamkumar-excl/SecondDisplay/releases/download/v0.4.0/second-display_0.4.0_amd64.deb) |
+| Android | [Download APK](https://github.com/satyamkumar-excl/SecondDisplay/releases/download/v0.4.0/SecondDisplay-v0.4.0-android-debug.apk) |
+
 ## Install
 
 Download `second-display_0.4.0_amd64.deb` and `SecondDisplay-v0.4.0-android-debug.apk` from the [GitHub pre-release](https://github.com/satyamkumar-excl/SecondDisplay/releases/tag/v0.4.0).
