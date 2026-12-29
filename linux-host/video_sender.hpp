@@ -1,23 +1,22 @@
 #pragma once
 
 #include "video_wire.hpp"
+#include "video_transport.hpp"
 #include "h264.hpp"
 #include "stream_timing.hpp"
 
-#include <sys/ioctl.h>
 #include <sys/socket.h>
 
 namespace video {
 struct Connection {
     Object<GSocket> socket;
     receiver::Interface interface;
+    TcpTransport transport;
 
     void check() const {
         if (if_nametoindex(interface.name.c_str()) != static_cast<unsigned>(interface.index))
             throw std::runtime_error("stream interface disappeared");
-        constexpr auto incoming = static_cast<GIOCondition>(G_IO_IN | G_IO_HUP | G_IO_ERR);
-        if (g_socket_condition_check(socket.get(), incoming) & incoming)
-            throw std::runtime_error("receiver disconnected or sent an early response");
+        transport.check();
     }
 };
 
@@ -45,23 +44,18 @@ inline Connection connect_receiver(const char* interface, const char* address, g
     Object<GSocketAddress> destination(g_inet_socket_address_new_from_string(scoped.c_str(), port),
                                        g_object_unref);
     if (!destination) throw std::runtime_error("invalid receiver socket address");
-    Link(socket.get(), h264::interrupted).connect(destination.get());
+    TcpTransport transport(socket.get(), h264::interrupted);
+    transport.connect(destination.get());
     std::cout << "TCP connected interface=" << scope << " address=" << scoped << " port=" << port
               << " protocol=" << unsigned(version) << std::endl;
-    return {std::move(socket), std::move(selected)};
+    return {std::move(socket), std::move(selected), std::move(transport)};
 }
 
 class Sender {
-    Link link;
-    GSocket* socket;
+    Transport& link;
     StreamTiming& timing;
     GstClockTime origin = GST_CLOCK_TIME_NONE;
     GstClockTime previous = 0;
-
-    int pending_bytes() const {
-        int bytes = 0;
-        return ioctl(g_socket_get_fd(socket), TIOCOUTQ, &bytes) == 0 ? bytes : -1;
-    }
 
     void write_picture(GstBuffer* buffer, gint64 depth) {
         const auto pts = GST_BUFFER_PTS(buffer);
@@ -86,11 +80,13 @@ class Sender {
             link.write(header.data(), header.size(), deadline, &wait);
             link.write(map.data, map.size, deadline, &wait);
         } catch (...) {
-            timing.socket_result(pts, start, g_get_monotonic_time(), wait, depth, pending_bytes(), false);
+            timing.socket_result(pts, start, g_get_monotonic_time(), wait, depth, link.pending_bytes(),
+                                 false, pts - origin, size);
             gst_buffer_unmap(buffer, &map);
             throw;
         }
-        timing.socket_result(pts, start, g_get_monotonic_time(), wait, depth, pending_bytes(), true);
+        timing.socket_result(pts, start, g_get_monotonic_time(), wait, depth, link.pending_bytes(),
+                             true, pts - origin, size);
         gst_buffer_unmap(buffer, &map);
         previous = pts;
         ++sent;
@@ -117,8 +113,8 @@ class Sender {
 
 public:
     std::uint64_t sent = 0, bytes = 0;
-    Sender(GSocket* connection, StreamTiming& measurements)
-        : link(connection, h264::interrupted), socket(connection), timing(measurements) {
+    Sender(Transport& connection, StreamTiming& measurements)
+        : link(connection), timing(measurements) {
         negotiate(link);
         std::cout << "Receiver accepted protocol=" << unsigned(version)
                   << " H.264 2000x1200@60" << std::endl;

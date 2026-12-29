@@ -26,6 +26,9 @@ struct Options {
     const char* stream_address;
     const char* stream_port;
     StreamQueue stream_queue;
+    int lan_socket = -1;
+    int tablet_cert = -1;
+    int host_identity = -1;
 };
 inline constexpr auto usage = "usage: host-probe physical|virtual|virtual-default [--seconds 1..600]\n"
                            "       host-probe virtual-encode OUTPUT.h264 [--seconds 1..600]\n"
@@ -35,6 +38,21 @@ inline constexpr auto usage = "usage: host-probe physical|virtual|virtual-defaul
 inline Options parse(int argc, const char* const* argv) {
     if (argc < 2) throw Failure(2, usage);
     std::string_view mode(argv[1]);
+    if (mode == "virtual-stream-lan") {
+        if (argc != 5) throw Failure(2, usage);
+        Options lan{4, 0, true, nullptr, nullptr, nullptr, nullptr, StreamQueue::low_latency};
+        auto descriptor = [](std::string_view text) {
+            int fd;
+            auto end = text.data() + text.size();
+            auto result = std::from_chars(text.data(), end, fd);
+            if (result.ec != std::errc{} || result.ptr != end || fd < 3) throw Failure(2, usage);
+            return fd;
+        };
+        lan.lan_socket = descriptor(argv[2]);
+        lan.tablet_cert = descriptor(argv[3]);
+        lan.host_identity = descriptor(argv[4]);
+        return lan;
+    }
     const bool encode = mode == "virtual-encode";
     const bool usb = mode == "virtual-stream";
     const bool local = mode == "virtual-stream-local";

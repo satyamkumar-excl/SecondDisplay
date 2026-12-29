@@ -3,9 +3,11 @@
 #include "h264.hpp"
 
 #include <array>
+#include <cstdlib>
 #include <deque>
 #include <iterator>
 #include <mutex>
+#include <sstream>
 
 namespace video {
 class StreamTiming {
@@ -82,6 +84,16 @@ class StreamTiming {
     GstClockTime previous_pts = GST_CLOCK_TIME_NONE;
     gint64 previous_send = 0;
     gint64 previous_capture = 0, previous_fresh_send = 0;
+    const bool trace_enabled = std::getenv("SECOND_DISPLAY_TRACE") != nullptr;
+    std::ostringstream trace;
+    unsigned trace_count = 0;
+
+    void flush_trace() {
+        if (!trace_count) return;
+        std::cout << trace.str() << std::flush;
+        trace.str("");
+        trace_count = 0;
+    }
 
     static GstPadProbeReturn capture_probe(GstPad*, GstPadProbeInfo* info, gpointer data) {
         auto& timing = *static_cast<StreamTiming*>(data);
@@ -218,6 +230,10 @@ public:
     }
 
     void attach(h264::Pipeline& pipeline) {
+        if (trace_enabled)
+            std::cout << "SD_HOST_COLUMNS pts_us bytes capture_us raw_in_us raw_out_us "
+                         "encoder_in_us encoder_out_us parsed_us send_start_us send_end_us "
+                         "socket_wait_us appsink_buffers tcp_outstanding_bytes raw_drops success\n" << std::flush;
         queue = pipeline.find("encode_queue");
         g_signal_connect(queue.get(), "overrun", G_CALLBACK(+[](GstElement*, gpointer data) {
             auto& timing = *static_cast<StreamTiming*>(data);
@@ -233,8 +249,16 @@ public:
     }
 
     void socket_result(GstClockTime pts, gint64 start, gint64 finish, gint64 wait, gint64 buffers,
-                       int pending_bytes, bool success) {
+                       int pending_bytes, bool success, GstClockTime wire_pts, std::size_t size) {
         std::lock_guard<std::mutex> guard(lock);
+        if (trace_enabled) {
+            trace << "SD_HOST " << wire_pts / GST_USECOND << ' ' << size << ' '
+                  << output.capture << ' ' << output.queued << ' ' << output.dequeued << ' '
+                  << output.submitted << ' ' << output.encoded << ' ' << output.parsed << ' '
+                  << start << ' ' << finish << ' ' << wait << ' ' << buffers << ' ' << pending_bytes
+                  << ' ' << raw_drop_count << ' ' << success << '\n';
+            if (++trace_count == 24) flush_trace();
+        }
         if (output.encoded) encode_send.add(start - output.encoded);
         if (output.parsed) dispatch.add(start - output.parsed);
         write_time.add(finish - start);
@@ -274,7 +298,8 @@ public:
     unsigned raw_inputs() const { return raw_input_count; }
     unsigned raw_drops() const { return raw_drop_count; }
 
-    void report() const {
+    void report() {
+        flush_trace();
         std::cout << "Stream timing (host monotonic clock)\n";
         preparation.print("Capture arrival to queue input");
         conversion.print("Capture arrival to videorate input");

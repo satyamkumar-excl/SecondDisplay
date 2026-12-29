@@ -1,5 +1,6 @@
 #include "options.hpp"
 #include "video_sender.hpp"
+#include "tls_client_transport.hpp"
 #include <gio/gio.h>
 #include <gio/gunixfdlist.h>
 #include <gst/gst.h>
@@ -227,7 +228,7 @@ struct Capture {
                  <<"\nMeasured average >=60 fps: "<<(fps>=60 ? "yes":"no")<<"\n";
     }
     void record(Portal& portal,guint node,const char* path);
-    void stream(Portal& portal,guint node,const Options& options,guint16 port);
+    void stream(Portal& portal,guint node,const Options& options,video::Transport& transport, const video::Connection* usb = nullptr);
     void encode(Portal& portal,guint node,h264::Pipeline& encoder,h264::Counts& counts,
                 const std::function<void()>& check_transport = {});
 };
@@ -354,12 +355,12 @@ void Capture::record(Portal& portal,guint node,const char* path){
     std::cout<<"PASS: verified 2000x1200@60 H.264 saved to "<<path<<'\n';
 }
 
-void Capture::stream(Portal& portal,guint node,const Options& options,guint16 port){
+void Capture::stream(Portal& portal,guint node,const Options& options,video::Transport& transport, const video::Connection* usb){
     auto queue=stream_queue(options.stream_queue);
     auto delay=test_encoder_delay();
-    auto connection=video::connect_receiver(options.stream_interface,options.stream_address,port);
+
     video::StreamTiming timing;
-    video::Sender sender(connection.socket.get(),timing);
+    video::Sender sender(transport,timing);
     h264::Counts counts;
     try {
         {
@@ -372,7 +373,7 @@ void Capture::stream(Portal& portal,guint node,const Options& options,guint16 po
                 "appsink name=transport emit-signals=true sync=false max-buffers=2 drop=false");
             sender.attach(encoder);
             timing.attach(encoder);
-            encode(portal,node,encoder,counts,[&]{ connection.check(); });
+            encode(portal,node,encoder,counts,[&]{ if (usb) usb->check(); else transport.check(); });
         }
         close_capture(portal);
         if(counts.encoded.frames!=sender.sent) throw Failure(5,"TCP sent frame count mismatch");
@@ -403,6 +404,20 @@ int main(int argc,char** argv){
         std::signal(SIGPIPE,SIG_IGN);
         std::signal(SIGINT,h264::interrupt); std::signal(SIGTERM,h264::interrupt);
         gst_init(nullptr,nullptr);
+        video::Object<GSocket> lan(nullptr, g_object_unref);
+        std::unique_ptr<video::TlsClientTransport> tls;
+        if (o.lan_socket >= 0) {
+            GError* error = nullptr;
+            lan.reset(g_socket_new_from_fd(o.lan_socket, &error));
+            if (!lan) throw tether::dbus_error(error);
+            g_socket_set_blocking(lan.get(), FALSE);
+            const auto tablet = "/proc/self/fd/" + std::to_string(o.tablet_cert);
+            const auto host = "/proc/self/fd/" + std::to_string(o.host_identity);
+            tls = std::make_unique<video::TlsClientTransport>(lan.get(), tablet.c_str(), host.c_str(), host.c_str());
+            close(o.tablet_cert);
+            close(o.host_identity);
+            std::cout << "Authenticated LAN receiver" << std::endl;
+        }
         Portal portal; portal.connect(); portal.source=o.type;
         auto version=portal.property("version"), types=portal.property("AvailableSourceTypes");
         std::cout<<"ScreenCast v"<<version<<", source mask "<<types<<" (1 monitor, 2 window, 4 virtual)"<<std::endl;
@@ -421,7 +436,13 @@ int main(int argc,char** argv){
         auto node=portal.start();
         std::cout<<"PipeWire node "<<node<< (o.seconds ? ", measuring " + std::to_string(o.seconds) + " seconds from first frame" : ", continuous streaming")<<std::endl;
         Capture capture(portal.remote(),o.seconds);
-        if(o.stream_port) capture.stream(portal,node,o,port);
+        if (tls) {
+            tls->write("V", 1, g_get_monotonic_time() + 3 * G_TIME_SPAN_SECOND);
+            capture.stream(portal,node,o,*tls);
+        } else if (o.stream_port) {
+            auto connection = video::connect_receiver(o.stream_interface, o.stream_address, port);
+            capture.stream(portal,node,o,connection.transport,&connection);
+        }
         else if(o.output) capture.record(portal,node,o.output);
         else capture.run(portal,node,o.request_mode);
         return 0;
