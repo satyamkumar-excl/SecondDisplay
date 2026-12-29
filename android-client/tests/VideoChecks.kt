@@ -21,9 +21,8 @@ fun main(args: Array<String>) {
         val runner = thread {
             try {
                 server.accept().use { peer ->
-                    val transport = TcpSessionTransport(peer)
                     var n = 0L
-                    fun stream() = receiveVideo(transport, {}, object: VideoSink {
+                    fun stream() = receiveVideo(peer, {}, object: VideoSink {
                         override fun poll() {}
                         override fun submit(data: ByteArray, ptsUs: Long, config: ByteArray?) {
                             check((n == 0L) == (config != null))
@@ -44,7 +43,7 @@ fun main(args: Array<String>) {
                             } finally { counts.delete() }
                         }
                     })
-                    if (file == null) stream() else handshake(transport, {}, { _: Closeable -> stream() }) {
+                    if (file == null) stream() else handshake(peer, {}, { _: Closeable -> stream() }) {
                         "FFmpeg test sink" to Closeable {}
                     }
                 }

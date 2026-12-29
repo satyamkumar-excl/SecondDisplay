@@ -2,44 +2,16 @@ package dev.display.probe
 
 import android.media.MediaCodec
 import android.media.MediaFormat
-import android.util.Log
 import java.io.Closeable
 import java.util.ArrayDeque
 
-internal class SurfaceDecoder(private val codec: MediaCodec, private val cancelled: () -> Boolean,
-                              override val traceEnabled: Boolean = false) : VideoSink, Closeable {
+internal class SurfaceDecoder(private val codec: MediaCodec, private val cancelled: () -> Boolean) : VideoSink, Closeable {
     private val pending = ArrayDeque<Long>()
     private val info = MediaCodec.BufferInfo()
     private var decoded = 0L
     private var eos = false
     private var draining = false
     private var formatChecked = false
-    private val trace = StringBuilder()
-    private var traceRows = 0
-
-    init {
-        if (traceEnabled) Log.i("SDVideoTrace", "SD_TABLET_COLUMNS " +
-            "RX pts_us bytes read_start_us first_byte_us complete_us | " +
-            "IN pts_us submit_start_us queued_us pending | OUT pts_us dequeued_us released_us pending")
-    }
-
-    private fun traceRow(stage: String, vararg fields: Long) {
-        trace.append(stage)
-        for (field in fields) trace.append(' ').append(field)
-        trace.append('\n')
-        if (++traceRows == 30) flushTrace()
-    }
-
-    private fun flushTrace() {
-        if (traceRows == 0) return
-        Log.i("SDVideoTrace", trace.toString())
-        trace.setLength(0)
-        traceRows = 0
-    }
-
-    override fun traceReceived(ptsUs: Long, bytes: Int, readStartNs: Long, firstByteNs: Long, completeNs: Long) {
-        traceRow("RX", ptsUs, bytes.toLong(), readStartNs / 1000, firstByteNs / 1000, completeNs / 1000)
-    }
 
     private fun checkFormat(f: MediaFormat) {
         fun dimension(key: String, low: String, high: String) =
@@ -58,15 +30,12 @@ internal class SurfaceDecoder(private val codec: MediaCodec, private val cancell
         if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { checkFormat(codec.outputFormat); return true }
         if (index < 0) return false
         val frame = info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
-        val dequeuedUs = if (traceEnabled && frame) System.nanoTime() / 1000 else 0L
         if (frame) {
             if (!formatChecked) checkFormat(codec.getOutputFormat(index))
             check(pending.pollFirst() == info.presentationTimeUs) { "Unexpected decoded frame timestamp" }
             decoded++
         }
         codec.releaseOutputBuffer(index, frame)
-        if (traceEnabled && frame)
-            traceRow("OUT", info.presentationTimeUs, dequeuedUs, System.nanoTime() / 1000, pending.size.toLong())
         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
             check(draining) { "Unexpected decoder EOS" }
             eos = true
@@ -94,7 +63,6 @@ internal class SurfaceDecoder(private val codec: MediaCodec, private val cancell
         } while (true)
     }
     override fun submit(data: ByteArray, ptsUs: Long, config: ByteArray?) {
-        val startedUs = if (traceEnabled) System.nanoTime() / 1000 else 0L
         val deadline = System.nanoTime()+3_000_000_000L
         while (pending.size >= 8) {
             check(System.nanoTime() < deadline) { "Decoder queue admission deadline" }
@@ -103,8 +71,6 @@ internal class SurfaceDecoder(private val codec: MediaCodec, private val cancell
         if (config != null) queue(config, ptsUs, MediaCodec.BUFFER_FLAG_CODEC_CONFIG, deadline)
         queue(data, ptsUs, 0, deadline)
         pending.addLast(ptsUs)
-        if (traceEnabled)
-            traceRow("IN", ptsUs, startedUs, System.nanoTime() / 1000, pending.size.toLong())
     }
     override fun finish(): Long {
         val deadline = System.nanoTime()+8_000_000_000L
@@ -117,8 +83,5 @@ internal class SurfaceDecoder(private val codec: MediaCodec, private val cancell
         check(formatChecked && pending.isEmpty()) { "Decoder ended with missing output" }
         return decoded
     }
-    override fun close() {
-        flushTrace()
-        try { codec.stop() } finally { codec.release() }
-    }
+    override fun close() { try { codec.stop() } finally { codec.release() } }
 }

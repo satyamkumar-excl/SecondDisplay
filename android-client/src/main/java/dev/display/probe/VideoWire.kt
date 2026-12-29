@@ -1,12 +1,11 @@
 package dev.display.probe
 
 import java.io.EOFException
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 
 internal interface VideoSink {
-    val traceEnabled: Boolean get() = false
-    fun traceReceived(ptsUs: Long, bytes: Int, readStartNs: Long, firstByteNs: Long, completeNs: Long) {}
     fun poll()
     fun submit(data: ByteArray, ptsUs: Long, config: ByteArray?)
     fun finish(): Long
@@ -55,8 +54,9 @@ internal fun inspectAu(data: ByteArray, first: Boolean): ByteArray? {
     return if (first) config.toByteArray() else null
 }
 
-internal fun receiveVideo(transport: SessionTransport, verify: () -> Unit, sink: VideoSink): String {
+internal fun receiveVideo(peer: Socket, verify: () -> Unit, sink: VideoSink): String {
     var nextCheck = 0L
+    val stream = peer.getInputStream()
     fun read(data: ByteArray, offset: Int, end: Int, deadline: Long) {
         var pos = offset
         while (pos < end) {
@@ -65,8 +65,8 @@ internal fun receiveVideo(transport: SessionTransport, verify: () -> Unit, sink:
             if (now >= nextCheck) { verify(); nextCheck = now + 250_000_000L }
             val left = if (deadline == 0L) 25_000_000L else deadline - now
             if (left <= 0) throw SocketTimeoutException("Video receive deadline")
-            val timeoutMs = minOf(25L, (left+999999)/1000000).toInt()
-            val n = try { transport.read(data, pos, end-pos, timeoutMs) } catch (_: SocketTimeoutException) { continue }
+            peer.soTimeout = minOf(25L, (left+999999)/1000000).toInt()
+            val n = try { stream.read(data, pos, end-pos) } catch (_: SocketTimeoutException) { continue }
             if (n < 0) throw EOFException("Disconnected before complete end record")
             pos += n
         }
@@ -75,9 +75,7 @@ internal fun receiveVideo(transport: SessionTransport, verify: () -> Unit, sink:
     var previous = 0uL
     val header = ByteArray(16)
     while (true) {
-        val readStart = if (sink.traceEnabled) System.nanoTime() else 0L
         read(header, 0, 1, 0L)
-        val firstByte = if (sink.traceEnabled) System.nanoTime() else 0L
         val deadline = System.nanoTime()+3_000_000_000L
         read(header, 1, 16, deadline)
         val fields = ByteBuffer.wrap(header)
@@ -89,7 +87,7 @@ internal fun receiveVideo(transport: SessionTransport, verify: () -> Unit, sink:
             val decoded = sink.finish()
             check(decoded == frames) { "Received $frames but decoded $decoded" }
             verify()
-            transport.writeReply(ByteBuffer.allocate(12).putInt(0x53444f4b).putLong(decoded).array())
+            writeReply(peer, ByteBuffer.allocate(12).putInt(0x53444f4b).putLong(decoded).array())
             return "SDOK sent: $decoded frames decoded and released to Surface."
         }
         require(type == 1 && size in 1..8388608) { "Invalid record type or length" }
@@ -97,9 +95,7 @@ internal fun receiveVideo(transport: SessionTransport, verify: () -> Unit, sink:
             (if (frames == 0L) pts == 0uL else pts > previous)) { "Invalid presentation timestamp" }
         val data = ByteArray(size)
         read(data, 0, size, deadline)
-        val ptsUs = (pts/1000uL).toLong()
-        if (sink.traceEnabled) sink.traceReceived(ptsUs, size, readStart, firstByte, System.nanoTime())
-        sink.submit(data, ptsUs, inspectAu(data, frames == 0L))
+        sink.submit(data, (pts/1000uL).toLong(), inspectAu(data, frames == 0L))
         frames++
         previous = pts
     }

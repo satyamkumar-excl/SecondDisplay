@@ -15,9 +15,8 @@ java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-refl
     -jvm-target 1.8 -classpath "$sdkjar:$stdlib" -d "$tmp/code.jar" src/main/java/dev/display/probe/*.kt
 "$bt/d8" --min-api 26 --lib "$sdkjar" --output "$tmp" "$tmp/code.jar" "$stdlib"
 mkdir -p "$tmp/assets"
-cp -r src/main/assets/display "$tmp/assets/"
 cp src/main/assets/target.mp4 "$tmp/assets/"
-if [[ -f ../LICENSE ]]; then cp ../LICENSE ../COPYRIGHT ../AUTHORS.md ../THIRD_PARTY.md ../LICENSES/Apache-2.0.txt "$tmp/assets/"; fi
+if [[ -f ../LICENSE ]]; then cp ../LICENSE ../COPYRIGHT ../THIRD_PARTY.md ../LICENSES/Apache-2.0.txt "$tmp/assets/"; fi
 "$bt/aapt2" link -A "$tmp/assets" -0 mp4 --manifest src/main/AndroidManifest.xml -I "$sdkjar" -o "$tmp/base.apk"
 (cd "$tmp" && zip -q base.apk classes*.dex)
 "$bt/zipalign" -f 4 "$tmp/base.apk" "$tmp/aligned.apk"

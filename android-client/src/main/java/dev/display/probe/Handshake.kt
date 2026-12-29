@@ -1,19 +1,22 @@
 package dev.display.probe
 
+import java.net.Socket
 import java.nio.ByteBuffer
 import java.io.Closeable
 import java.io.EOFException
 import java.net.SocketTimeoutException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
-internal fun <T : Closeable> handshake(transport: SessionTransport, verifyPath: () -> Unit, accepted: ((T) -> String)? = null, setup: () -> Pair<String, T>): String {
+internal fun <T : Closeable> handshake(peer: Socket, verifyPath: () -> Unit, accepted: ((T) -> String)? = null, setup: () -> Pair<String, T>): String {
     val hello = ByteArray(16)
     val deadline = System.nanoTime() + 3_000_000_000L
     var used = 0
     while (used < hello.size) {
         val left = deadline - System.nanoTime()
         if (left <= 0) throw SocketTimeoutException("Incomplete hello: deadline")
-        val timeoutMs = ((left + 999_999) / 1_000_000).toInt()
-        val n = transport.read(hello, used, hello.size - used, timeoutMs)
+        peer.soTimeout = ((left + 999_999) / 1_000_000).toInt()
+        val n = peer.getInputStream().read(hello, used, hello.size - used)
         if (n < 0) throw EOFException("Incomplete hello ($used/16)")
         used += n
     }
@@ -39,8 +42,17 @@ internal fun <T : Closeable> handshake(transport: SessionTransport, verifyPath: 
         }
         verifyPath()
         val reply = ByteBuffer.allocate(12).putInt(0x53444841).putShort(2).putShort(status.toShort()).putInt(0).array()
-        transport.writeReply(reply)
+        writeReply(peer, reply)
         if (status == 0 && accepted != null) return "$reason. " + accepted(requireNotNull(decoder))
         return "$reason. Sent SDHA status $status; handshake test ended."
     } finally { decoder?.close() }
+}
+
+internal fun writeReply(peer: Socket, bytes: ByteArray) {
+    val timer = Executors.newSingleThreadScheduledExecutor()
+    try {
+        val timeout = timer.schedule({ peer.close() }, 3, TimeUnit.SECONDS)
+        peer.getOutputStream().write(bytes)
+        timeout.cancel(false)
+    } finally { timer.shutdownNow() }
 }

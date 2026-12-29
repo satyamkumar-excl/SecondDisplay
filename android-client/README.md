@@ -57,7 +57,7 @@ Enter the tablet IPv4 address shown on the screen. The helper pins the device an
 The JVM mock tests exercise the production socket listener and wire handler with a loopback address and an injected decoder. With Gradle 8.13 installed, from this project directory:
 
     lib=/path/to/gradle-8.13/lib
-    java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath "$lib/kotlin-stdlib-2.0.21.jar" -d /tmp/hs-tests.jar src/main/java/dev/display/probe/{UsbListener,SessionTransport,Handshake}.kt tests/HandshakeChecks.kt
+    java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath "$lib/kotlin-stdlib-2.0.21.jar" -d /tmp/hs-tests.jar src/main/java/dev/display/probe/{UsbListener,Handshake}.kt tests/HandshakeChecks.kt
     java -cp "/tmp/hs-tests.jar:$lib/kotlin-stdlib-2.0.21.jar" dev.display.probe.HandshakeChecksKt
 
 ## USB video receiver (0.5, host Task 007)
