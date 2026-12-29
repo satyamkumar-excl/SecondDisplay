@@ -13,13 +13,16 @@ jobs:
         working-directory: linux-host
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libglib2.0-dev libgstreamer1.0-dev dpkg-dev
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libssl-dev libglib2.0-dev libgstreamer1.0-dev dpkg-dev python3-cryptography
       - run: python3 test-launcher.py
       - run: bash build-deb.sh
+      - run: /usr/bin/python3 test-devices.py
       - uses: actions/upload-artifact@v4
         with:
           name: linux-deb-ubuntu24.04
-          path: linux-host/*.deb
+          path: linux-host/second-display_0.4.0_amd64.deb
           if-no-files-found: error
   android:
     runs-on: ubuntu-24.04
@@ -28,6 +31,8 @@ jobs:
         working-directory: android-client
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -35,6 +40,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg zip
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
+      - name: Verify Gradle wrapper JAR
+        run: echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
 
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - run: bash gradlew --no-daemon assembleDebug
