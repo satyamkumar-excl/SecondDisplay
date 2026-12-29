@@ -1,6 +1,7 @@
 #pragma once
 
 #include "video_wire.hpp"
+#include "video_transport.hpp"
 #include "h264.hpp"
 
 namespace video {
@@ -36,8 +37,7 @@ inline void check_decoder(GstBus* bus, bool draining = false, const std::atomic<
     if (draining) throw std::runtime_error("decoder drain timed out");
 }
 
-inline void receive_video(GSocket* socket, const std::atomic<bool>& stopped) {
-    Link link(socket, stopped);
+inline void receive_video(Transport& link, const std::atomic<bool>& stopped) {
     Header header{};
     link.read(header.data(), header.size(), g_get_monotonic_time() + 3 * G_TIME_SPAN_SECOND);
     if (header != config) {

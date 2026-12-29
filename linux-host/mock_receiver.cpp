@@ -56,7 +56,8 @@ void accept_client(GSocket* listener, bool decode) {
     g_clear_error(&error);
     if (accepted && decode) {
         try {
-            video::receive_video(accepted.get(), stopped);
+            video::TcpTransport transport(accepted.get(), stopped);
+            video::receive_video(transport, stopped);
         } catch (const std::exception& failure) {
             std::cerr << "Session rejected: " << failure.what() << std::endl;
         }

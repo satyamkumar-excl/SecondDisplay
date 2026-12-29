@@ -1,4 +1,7 @@
 import runpy
+import json
+import lan
+import usb_pairing
 import os
 from pathlib import Path
 import stat
@@ -7,6 +10,22 @@ from unittest.mock import patch
 import subprocess
 import unittest
 m = runpy.run_path('second-display.py')
+class LocalAddress(unittest.TestCase):
+    def test_direct_networks(self):
+        for name, host, tablet in [
+            ('wlan0', '172.23.20.9', '172.23.26.8'),
+            ('eth0', '192.168.1.9', '192.168.1.8'),
+            ('wlan0', '192.168.43.22', '192.168.43.1'),
+            ('wlan0', '10.42.0.1', '10.42.0.12'),
+        ]:
+            data = [{'ifname': name, 'addr_info': [{'local': host, 'prefixlen': 20 if host.startswith('172.23.') else 24}]}]
+            with self.subTest(host=host), patch('lan.subprocess.check_output', return_value=json.dumps(data)):
+                self.assertEqual(lan.local_route(tablet), (name, host))
+                for invalid in (host, 'invalid', '127.0.0.1', '0.0.0.0', '224.0.0.1', '192.0.2.1'):
+                    with self.assertRaises(usb_pairing.PairingFailure):
+                        lan.local_route(invalid)
+
+
 class Discovery(unittest.TestCase):
     def test_gateway(self):
         def run(args):

@@ -93,3 +93,7 @@ Implementation references are [wire encoding and I/O](video_wire.hpp), [sender](
 Use TLS 1.3 with an external pre-shared key through a maintained TLS library to avoid deploying certificates on the USB link. Assign a unique 32-byte random key to exactly one host/receiver pair with fixed client/server roles. Provision it out of band during explicit pairing, store it in the platform credential store, and support replacing or revoking it. The advertised service, IP address, and USB ancestry select a route and endpoint. Authentication comes from the provisioned key. Keep the key out of TXT records, CLI arguments, and logs. [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html) · [External PSK guidance](https://www.rfc-editor.org/rfc/rfc9257.html)
 
 Complete TLS before sending `SDSP`, disable 0-RTT, and enforce authenticated transport when that mode is enabled. Carry the same framed bytes inside TLS and fail closed if authentication fails. The current v2 implementation uses plain TCP. Authentication and key provisioning are proposed work.
+
+## LAN video
+
+The Android app binds TCP 47994 to a selected local IPv4 address. A new TLS 1.3 session requires both saved certificates. After verification the tablet sends an encrypted ASCII A. Linux waits for this before requesting the GNOME monitor. After permission Linux sends an encrypted ASCII V to start the v2 hello deadline. All v2 bytes flow inside the same TLS session. Any failure closes the connection. Legacy plaintext USB video uses a separate listener on TCP 47990.

@@ -36,94 +36,14 @@ inline Header record(std::uint32_t type, std::uint32_t size, std::uint64_t pts) 
     return header;
 }
 
-class Link {
-    GSocket* socket;
-    const std::atomic<bool>& stopped;
-
-    void wait(GIOCondition condition, gint64 deadline) {
-        while (!stopped) {
-            auto remaining = deadline - g_get_monotonic_time();
-            if (remaining <= 0) throw std::runtime_error("TCP I/O deadline exceeded");
-            GError* error = nullptr;
-            if (g_socket_condition_timed_wait(socket, condition, std::min<gint64>(remaining, 100000),
-                                              nullptr, &error)) return;
-            if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT))
-                throw tether::dbus_error(error);
-            g_clear_error(&error);
-        }
-        throw std::runtime_error("interrupted");
-    }
-
-public:
-    Link(GSocket* connection, const std::atomic<bool>& stop) : socket(connection), stopped(stop) {
-        g_socket_set_blocking(socket, FALSE);
-    }
-
-    void connect(GSocketAddress* address) {
-        GError* error = nullptr;
-        if (g_socket_connect(socket, address, nullptr, &error)) return;
-        if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PENDING) &&
-            !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK))
-            throw tether::dbus_error(error);
-        g_clear_error(&error);
-        wait(G_IO_OUT, g_get_monotonic_time() + 3 * G_TIME_SPAN_SECOND);
-        if (!g_socket_check_connect_result(socket, &error)) throw tether::dbus_error(error);
-    }
-
-    void write(const void* data, std::size_t size, gint64 deadline, gint64* wait_time = nullptr) {
-        const auto* bytes = static_cast<const char*>(data);
-        while (size) {
-            if (stopped || g_get_monotonic_time() >= deadline)
-                throw std::runtime_error("TCP send interrupted or timed out");
-            GError* error = nullptr;
-            auto written = g_socket_send(socket, bytes, size, nullptr, &error);
-            if (written <= 0) {
-                if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK))
-                    throw tether::dbus_error(error);
-                g_clear_error(&error);
-                const auto start = wait_time ? g_get_monotonic_time() : 0;
-                try {
-                    wait(G_IO_OUT, deadline);
-                } catch (...) {
-                    if (wait_time) *wait_time += g_get_monotonic_time() - start;
-                    throw;
-                }
-                if (wait_time) *wait_time += g_get_monotonic_time() - start;
-                continue;
-            }
-            bytes += written;
-            size -= written;
-        }
-    }
-
-    void read(void* data, std::size_t size, gint64 deadline) {
-        auto* bytes = static_cast<char*>(data);
-        while (size) {
-            if (stopped || g_get_monotonic_time() >= deadline)
-                throw std::runtime_error("TCP receive interrupted or timed out");
-            GError* error = nullptr;
-            auto received = g_socket_receive(socket, bytes, size, nullptr, &error);
-            if (received == 0) throw std::runtime_error("unexpected TCP EOF");
-            if (received < 0) {
-                if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK))
-                    throw tether::dbus_error(error);
-                g_clear_error(&error);
-                wait(G_IO_IN, deadline);
-                continue;
-            }
-            bytes += received;
-            size -= received;
-        }
-    }
-};
-
 inline Ack handshake_reply(Status status) {
     Ack reply{'S','D','H','A', 0,version, 0,0, 0,0,0,0};
     put(reply.data() + 6, 2, static_cast<std::uint16_t>(status));
     return reply;
 }
 
-inline void reply_to_hello(Link& link, Status status) {
+template<class Transport>
+void reply_to_hello(Transport& link, Status status) {
     auto reply = handshake_reply(status);
     link.write(reply.data(), reply.size(), g_get_monotonic_time() + 3 * G_TIME_SPAN_SECOND);
 }
